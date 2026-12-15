@@ -125,8 +125,8 @@ const aluminumPr = { entries: [
   { documentId: 'PR-11', store: 'HS019.01_CuaHangBac,', product: 'Thang nhôm Xingfa' },
 ] };
 const aluminumMatches = matchPr(state.report, aluminumPr, { name: 'Nhôm Xingfa' });
-assert.equal(aluminumMatches.productRows, 2);
-assert.deepEqual(Array.from(aluminumMatches.byStore.keys()), ['NAM.01', 'TRUNG.01']);
+assert.equal(aluminumMatches.productRows, 1);
+assert.deepEqual(Array.from(aluminumMatches.byStore.keys()), ['NAM.01']);
 
 const grouped = renderRegion({ label: 'Miền Nam' }, [
   { id: 'AG.1', province: 'An Giang', name: 'Cửa hàng 1', model: '1A', target: 20, stock: 5, remaining: 15, prDocuments: ['PR-1'], prKg: 15.75, prUnconverted: 1, prDate: '07/11/2026' },
@@ -151,3 +151,36 @@ assert.deepEqual(Array.from(filteredRows(filterRows, 'An Giang', 'long'), row =>
 assert.deepEqual(Array.from(filteredRows(filterRows, '', 'long'), row => row.name), ['Long Xuyên', 'Lòng Hồ']);
 assert.deepEqual(Array.from(filteredRows(filterRows, 'Cần Thơ', 'không có')), []);
 console.log('Pull tracking checks passed');
+
+// All matching documents remain visible/exported; other products and stores stay out.
+fields['#product-name'].value = 'Lưới trát tường';
+state.pr.entries.push(
+  { ...state.pr.entries[0], documentId: 'PR-6' },
+  { ...state.pr.entries[0], documentId: 'PR-7' },
+  { ...state.pr.entries[0], documentId: 'PR-6', product: 'Cục kê bê tông PCA 70' },
+  { ...state.pr.entries[0], documentId: 'PR-WRONG', product: 'Lưới mắt cáo' },
+);
+state.result = calculate();
+assert.deepEqual(Array.from(state.result.rows[0].prDocuments), ['PR-1', 'PR-5', 'PR-6', 'PR-7']);
+const html = renderRegion({ label: 'Miền Nam' }, state.result.byRegion.nam);
+assert.match(html, /Số PR/);
+assert.match(html, /<li>PR-1<\/li>[\s\S]*<li>PR-5<\/li>[\s\S]*<li>PR-6<\/li>[\s\S]*<li>PR-7<\/li>/);
+assert.equal((html.match(/<li>PR-1<\/li>/g) || []).length, 1);
+assert.doesNotMatch(html, /<li>PR-(?:2|3|4|WRONG)<\/li>/);
+exportExcel();
+assert.equal(exported.Sheets['Miền Nam'].O1.v, 'Số PR');
+assert.equal(exported.Sheets['Miền Nam'].O2.v, 'PR-1, PR-5, PR-6, PR-7');
+assert.equal(exported.Sheets['Miền Nam']['!autofilter'].ref, 'A1:O2');
+fields['#product-name'].value = 'Cục kê bê tông';
+state.result = calculate();
+assert.deepEqual(Array.from(state.result.rows[0].prDocuments), ['PR-4', 'PR-6']);
+assert.doesNotMatch(renderRegion({ label: 'Miền Nam' }, state.result.byRegion.nam), /<li>PR-(?:1|5|7)<\/li>/);
+state.result.rows[0].prDocuments = ['PR-<script>'];
+assert.match(renderRegion({ label: 'Miền Nam' }, state.result.byRegion.nam), /<li>PR-&lt;script&gt;<\/li>/);
+state.pr = null;
+state.result = calculate();
+assert.doesNotMatch(renderRegion({ label: 'Miền Nam' }, state.result.byRegion.nam), /<li>PR-/);
+exportExcel();
+assert.equal(exported.Sheets['Miền Nam'].O2.v, '');
+assert.match(renderRegion({ label: 'Miền Nam' }, []), /colspan="10"/);
+console.log('Multiple PR visibility, product isolation and export checks passed');

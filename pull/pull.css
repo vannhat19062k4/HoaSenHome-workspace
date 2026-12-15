@@ -55,3 +55,6 @@ html[data-theme="light"] .pull-detail-table{--pull-row-bg:#fff;--pull-alt-bg:#f7
 html[data-theme="light"] .pull-detail-table thead th{background:#e9edf2}
 @media(max-width:850px){.pull-filters{top:112px}}
 @media(max-width:650px){.pull-filters .filter-controls{gap:8px}.pull-filters .field{flex:1 1 100%}.pull-filters .btn{flex:1}.pull-filters .filter-count{flex:1 1 100%}}
+
+.pull-detail-table .pr-documents{min-width:180px;max-width:300px;white-space:normal}
+.pull-detail-table .pr-document-list{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
