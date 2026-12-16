@@ -33,7 +33,7 @@
   function classify(model) {
     const n=norm(model).replace(/\s/g,'');
     if (['tk','tongkho'].includes(n)) return 'total';
-    return ['1a','1b','2a','2b'].includes(n)?'centre':'store';
+    return ['1a','2a','3a'].includes(n)?'centre':'store';
   }
   function quota(rule, region, type, model) {
     const ri=regions.indexOf(region);

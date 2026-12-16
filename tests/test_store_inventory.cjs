@@ -7,6 +7,11 @@
   function equal(actual,expected,label){if(actual!==expected)throw Error(`${label}: ${actual} != ${expected}`);passed++;}
   const models=['1A','1B','2A','2B','3A','3B','CHTT'];
   const rule=id=>Q.rules.find(r=>r.id===id);
+  models.forEach(model=>equal(Q.classify(model),model.endsWith('A')?'centre':'store',`Warehouse type/${model}`));
+  equal(Q.classify(' 3a '),'centre','Normalize provincial centre model');
+  equal(Q.classify('TK'),'total','General warehouse remains separate');
+  for(const region of Q.regions)for(const model of models)
+    equal(Q.quota(rule('han'),region,Q.classify(model),model),model.endsWith('A')?800:240,`Welded mesh/${region}/${model}`);
   for(const [id,expected] of [
     ['ke_v',[104,104,104,104,52,52,52]],
     ['trat',[100,100,80,80,60,60,40]],
@@ -25,6 +30,17 @@
   wb.Sheets[wb.SheetNames[0]]['!merges']=[{s:{r:0,c:6},e:{r:0,c:8}}];
   let report=Q.read(wb,'synthetic.xlsx');
   const row=(id,product)=>report.rows.find(r=>r.id===id&&r.product===product);
+  equal(report.stores.find(s=>s.id==='TEST.03').type,'store','1B is a store warehouse in report');
+  equal(row('TEST.03','b40').target,850,'1B uses northern store B40 minimum');
+  const centreData=data.map(r=>r.slice());
+  centreData[5][5]='3A';
+  const centreBook=X.utils.book_new();
+  X.utils.book_append_sheet(centreBook,X.utils.aoa_to_sheet(centreData),'Chi tiết Cửa hàng');
+  const centreReport=Q.read(centreBook,'centre-model.xlsx');
+  const centrePivot=Q.pivot(centreReport,{store:'TEST.02',product:'han'});
+  equal(centrePivot.stores[0].type,'centre','3A reaches pivot as provincial centre');
+  equal(centrePivot.values.get('TEST.02|han').target,800,'3A pivot uses centre minimum');
+  equal(centreReport.rows.find(r=>r.id==='TEST.02'&&r.product==='ke_v').target,52,'3A keeps product-specific model minimum');
   equal(row('TEST.01','concrete').unit,'thùng','Concrete unit');
   equal(row('TEST.01','concrete').stock,14,'Concrete uses reported cartons directly');
   equal(row('TEST.01','concrete').target,17,'CHTT carton target');
