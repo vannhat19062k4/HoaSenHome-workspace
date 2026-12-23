@@ -10,9 +10,29 @@ const AppState = {
   currentView: 'dashboard',   // dashboard | input | detail
   actualInventory: {},         // { provinceKey: { productKey: number } }
   selectedProvince: null,
+  newProductData: null,
 };
 
 // ========== UTILITY FUNCTIONS ==========
+function productUnit(key) { return InventoryNewProducts.products[key]?.unit || 'kg'; }
+function productLabel(key) { return `${PRODUCT_LABELS[key]} (${productUnit(key)})`; }
+function formatProduct(value, key) { return productUnit(key) === 'thùng' ? `${formatNumber(value)} thùng` : formatTons(value); }
+function formatSummary(summary, actual = false) {
+  const kg = actual ? summary.totalActual : summary.totalQuota;
+  const cartons = actual ? summary.cartonActual : summary.cartonQuota;
+  return `${formatTons(kg)}${cartons ? ` · ${formatNumber(cartons)} thùng` : ''}`;
+}
+function renderNewProductRules() {
+  const models = ['1A','1B','2A','2B','3A','3B','CHTT'];
+  document.getElementById('new-products-rules').innerHTML = Object.entries(InventoryNewProducts.products).map(([key,spec]) => {
+    const rule = StoreQuota.rules.find(rule => rule.id === spec.rule);
+    return `<tr><th>${productLabel(key)}</th>${models.map(model => `<td>${formatNumber(rule.modelTargets[model])}</td>`).join('')}</tr>`;
+  }).join('');
+  document.getElementById('new-products-source').textContent = AppState.newProductData
+    ? `${AppState.newProductData.fileName} · ${AppState.newProductData.sheetName} · Tồn kho ${AppState.newProductData.date}. Định mức tỉnh được cộng theo từng mô hình trong báo cáo này.`
+    : 'Nhập lại báo cáo có sheet Chi tiết Cửa hàng để tính đúng số cửa hàng theo mô hình. Chưa có dữ liệu sẽ hiển thị “Chưa đủ dữ liệu”.';
+}
+
 function formatNumber(num) {
   if (num === null || num === undefined || isNaN(num)) return '—';
   return Math.round(num).toLocaleString('vi-VN');
@@ -31,6 +51,7 @@ function getPercentage(actual, quota) {
 }
 
 function getStatus(actual, quota) {
+  if (quota === null) return { code: 'no_quota', label: 'Chưa đủ dữ liệu', class: 'status-empty' };
   if (actual === null || actual === undefined || actual === '') return { code: 'empty', label: 'Chưa nhập', icon: '⬜', class: 'status-empty' };
   if (!quota || quota === 0) return { code: 'no_quota', label: 'Không ĐM', icon: '➖', class: 'status-empty' };
   
@@ -59,6 +80,10 @@ function getProvincesByRegion(regionId) {
 
 function getQuota(provinceKey, productKey, level) {
   const prov = PROVINCES_DATA[provinceKey];
+  if (InventoryNewProducts.products[productKey]) {
+    if (prov?.type === 'tong_kho') return 0;
+    return AppState.newProductData?.provinces[provinceKey]?.quotas[productKey] ?? null;
+  }
   if (!prov || !prov.quotas || !prov.quotas[level]) return 0;
   return prov.quotas[level][productKey] || 0;
 }
@@ -75,6 +100,7 @@ function calculateRegionSummary(regionId, level) {
   const provinces = getProvincesByRegion(regionId);
   let totalQuota = 0;
   let totalActual = 0;
+  let cartonQuota = 0, cartonActual = 0;
   let hasActualData = false;
   let statusCounts = { ok: 0, low: 0, high: 0, critical_low: 0, critical_high: 0, empty: 0, no_quota: 0 };
   
@@ -82,10 +108,12 @@ function calculateRegionSummary(regionId, level) {
     PRODUCT_KEYS.forEach(pk => {
       const quota = getQuota(key, pk, level);
       const actual = getActual(key, pk);
-      totalQuota += quota;
+      if (productUnit(pk) === 'thùng') cartonQuota += quota || 0;
+      else totalQuota += quota || 0;
       
       if (actual !== null) {
-        totalActual += actual;
+        if (productUnit(pk) === 'thùng') cartonActual += actual;
+        else totalActual += actual;
         hasActualData = true;
       }
       
@@ -94,12 +122,13 @@ function calculateRegionSummary(regionId, level) {
     });
   });
   
-  return { totalQuota, totalActual, hasActualData, statusCounts, provinceCount: provinces.length };
+  return { totalQuota, totalActual, cartonQuota, cartonActual, hasActualData, statusCounts, provinceCount: provinces.length };
 }
 
 function calculateNationalSummary(level) {
   let totalQuota = 0;
   let totalActual = 0;
+  let cartonQuota = 0, cartonActual = 0;
   let hasActualData = false;
   let statusCounts = { ok: 0, low: 0, high: 0, critical_low: 0, critical_high: 0, empty: 0, no_quota: 0 };
   let provinceCount = 0;
@@ -109,10 +138,12 @@ function calculateNationalSummary(level) {
     PRODUCT_KEYS.forEach(pk => {
       const quota = getQuota(key, pk, level);
       const actual = getActual(key, pk);
-      totalQuota += quota;
+      if (productUnit(pk) === 'thùng') cartonQuota += quota || 0;
+      else totalQuota += quota || 0;
       
       if (actual !== null) {
-        totalActual += actual;
+        if (productUnit(pk) === 'thùng') cartonActual += actual;
+        else totalActual += actual;
         hasActualData = true;
       }
       
@@ -121,7 +152,7 @@ function calculateNationalSummary(level) {
     });
   });
   
-  return { totalQuota, totalActual, hasActualData, statusCounts, provinceCount };
+  return { totalQuota, totalActual, cartonQuota, cartonActual, hasActualData, statusCounts, provinceCount };
 }
 
 // ========== RENDER FUNCTIONS ==========
@@ -138,7 +169,7 @@ function renderDashboard() {
           <span class="card-label">Tổng Định Mức (${QUOTA_LEVELS[level]})</span>
           <div class="card-icon" style="background: rgba(102, 126, 234, 0.15);">📊</div>
         </div>
-        <div class="card-value" style="color: #818cf8;">${formatTons(national.totalQuota)}</div>
+        <div class="card-value" style="color: #818cf8;">${formatSummary(national)}</div>
         <div class="card-sub">${national.provinceCount} điểm kho trên toàn quốc</div>
       </div>
       <div class="summary-card card-green fade-in">
@@ -146,8 +177,8 @@ function renderDashboard() {
           <span class="card-label">Tồn Kho Thực Tế</span>
           <div class="card-icon" style="background: rgba(34, 197, 94, 0.15);">📦</div>
         </div>
-        <div class="card-value" style="color: var(--accent-green);">${national.hasActualData ? formatTons(national.totalActual) : '—'}</div>
-        <div class="card-sub">${national.hasActualData ? `${(national.totalActual/national.totalQuota*100).toFixed(1)}% so với định mức` : 'Chưa nhập số liệu'}</div>
+        <div class="card-value" style="color: var(--accent-green);">${national.hasActualData ? formatSummary(national, true) : '—'}</div>
+        <div class="card-sub">${national.hasActualData ? `${(national.totalActual/national.totalQuota*100).toFixed(1)}% so với định mức kg` : 'Chưa nhập số liệu'}</div>
       </div>
       <div class="summary-card card-yellow fade-in">
         <div class="card-header">
@@ -187,11 +218,11 @@ function renderDashboard() {
         <div class="region-stats">
           <div class="region-stat">
             <div class="region-stat-label">Định mức</div>
-            <div class="region-stat-value" style="color: ${region.color};">${formatTons(summary.totalQuota)}</div>
+            <div class="region-stat-value" style="color: ${region.color};">${formatSummary(summary)}</div>
           </div>
           <div class="region-stat">
             <div class="region-stat-label">Thực tế</div>
-            <div class="region-stat-value">${summary.hasActualData ? formatTons(summary.totalActual) : '—'}</div>
+            <div class="region-stat-value">${summary.hasActualData ? formatSummary(summary, true) : '—'}</div>
           </div>
           <div class="region-stat">
             <div class="region-stat-label">Hợp lý</div>
@@ -251,7 +282,7 @@ function renderProvinceTable() {
   `;
   
   PRODUCT_KEYS.forEach(pk => {
-    headerHTML += `<th class="col-number">${PRODUCT_LABELS[pk]}<br><small style="color:var(--text-muted);font-weight:400;">ĐM: ${QUOTA_LEVELS[level]}</small></th>`;
+    headerHTML += `<th class="col-number">${productLabel(pk)}<br><small style="color:var(--text-muted);font-weight:400;">ĐM: ${QUOTA_LEVELS[level]}</small></th>`;
     headerHTML += `<th class="col-number col-actual">Thực tế</th>`;
     headerHTML += `<th class="col-number">Trạng thái</th>`;
   });
@@ -286,7 +317,7 @@ function renderProvinceTable() {
       const actual = getActual(key, pk);
       const status = getStatus(actual, quota);
       
-      bodyHTML += `<td class="cell-number">${quota ? formatNumber(quota) : '<span style="color:var(--text-muted);">—</span>'}</td>`;
+      bodyHTML += `<td class="cell-number">${quota === null ? 'Chưa đủ dữ liệu' : quota ? formatNumber(quota) : '<span style="color:var(--text-muted);">—</span>'}</td>`;
       bodyHTML += `<td class="cell-input"><input type="number" class="input-cell" data-province="${key}" data-product="${pk}" value="${actual !== null ? actual : ''}" placeholder="0" onchange="handleInputChange(this)"></td>`;
       bodyHTML += `<td class="cell-number"><span class="status-badge ${status.class}">${status.pct !== undefined ? status.pct.toFixed(0) + '%' : status.label}</span></td>`;
     });
@@ -322,13 +353,14 @@ function renderProductChart() {
     });
   });
   
-  const maxQuota = Math.max(...Object.values(productSummary).map(s => s.quota));
+  const maxByUnit = Object.fromEntries(['kg','thùng'].map(unit => [unit, Math.max(1, ...PRODUCT_KEYS.filter(key => productUnit(key) === unit).map(key => productSummary[key].quota))]));
   
   let chartHTML = '';
   PRODUCT_KEYS.forEach(pk => {
     const s = productSummary[pk];
     if (s.quota === 0) return;
     
+    const maxQuota = maxByUnit[productUnit(pk)];
     const quotaPct = (s.quota / maxQuota) * 100;
     const actualPct = s.hasActual ? (s.actual / maxQuota) * 100 : 0;
     const ratio = s.hasActual ? (s.actual / s.quota * 100) : 0;
@@ -336,13 +368,13 @@ function renderProductChart() {
     
     chartHTML += `
       <div class="bar-row">
-        <div class="bar-label" title="${PRODUCT_LABELS[pk]}">${PRODUCT_LABELS[pk]}</div>
+        <div class="bar-label" title="${productLabel(pk)}">${productLabel(pk)}</div>
         <div class="bar-track">
           <div class="bar-fill fill-blue" style="width: ${quotaPct}%; opacity: 0.3; position: absolute;">
           </div>
           ${s.hasActual ? `<div class="bar-fill ${fillClass}" style="width: ${actualPct}%;">${ratio.toFixed(0)}%</div>` : ''}
         </div>
-        <div class="bar-value">${formatTons(s.quota)}</div>
+        <div class="bar-value">${formatProduct(s.quota, pk)}</div>
       </div>
     `;
   });
@@ -435,8 +467,8 @@ function refreshSummaryCards() {
   
   const cards = document.querySelectorAll('.summary-card');
   if (cards.length >= 4) {
-    cards[1].querySelector('.card-value').textContent = national.hasActualData ? formatTons(national.totalActual) : '—';
-    cards[1].querySelector('.card-sub').textContent = national.hasActualData ? `${(national.totalActual/national.totalQuota*100).toFixed(1)}% so với định mức` : 'Chưa nhập số liệu';
+    cards[1].querySelector('.card-value').textContent = national.hasActualData ? formatSummary(national, true) : '—';
+    cards[1].querySelector('.card-sub').textContent = national.hasActualData ? `${(national.totalActual/national.totalQuota*100).toFixed(1)}% so với định mức kg` : 'Chưa nhập số liệu';
     
     cards[2].querySelector('.card-value').textContent = national.statusCounts.ok || 0;
     
@@ -500,6 +532,8 @@ function loadSampleData() {
 function clearData() {
   if (confirm('Bạn có chắc muốn xóa toàn bộ số liệu tồn kho đã nhập?')) {
     AppState.actualInventory = {};
+    AppState.newProductData = null;
+    localStorage.removeItem('hoasen_inventory_new_products_v1');
     localStorage.removeItem('hoasen_inventory_data');
     ReportStore.clear().catch(error => console.warn('Could not clear shared report:', error));
     renderAll();
@@ -516,7 +550,7 @@ function exportCSV() {
   csv += 'Miền,Loại,Tỉnh/Tổng Kho,Số CH';
   
   PRODUCT_KEYS.forEach(pk => {
-    csv += `,${PRODUCT_LABELS[pk]}_ĐM,${PRODUCT_LABELS[pk]}_TT,${PRODUCT_LABELS[pk]}_TT%`;
+    csv += `,${productLabel(pk)}_ĐM,${productLabel(pk)}_TT,${productLabel(pk)}_TT%`;
   });
   csv += '\n';
   
@@ -548,6 +582,7 @@ function exportCSV() {
 function saveToLocalStorage() {
   try {
     localStorage.setItem('hoasen_inventory_data', JSON.stringify(AppState.actualInventory));
+    localStorage.setItem('hoasen_inventory_new_products_v1', JSON.stringify(AppState.newProductData));
   } catch (e) {
     console.warn('Could not save to localStorage:', e);
   }
@@ -555,6 +590,7 @@ function saveToLocalStorage() {
 
 function loadFromLocalStorage() {
   try {
+    AppState.newProductData = JSON.parse(localStorage.getItem('hoasen_inventory_new_products_v1') || 'null');
     const saved = localStorage.getItem('hoasen_inventory_data');
     if (saved) {
       AppState.actualInventory = JSON.parse(saved);
@@ -579,6 +615,10 @@ function showToast(message, type = 'info') {
 
 // Column header patterns to identify product categories in report
 const REPORT_COLUMN_PATTERNS = {
+  cuc_ke_be_tong: { matchR3: ['Cục kê bê tông'], matchExact: true },
+  luoi_trat_tuong: { matchR3: ['Lưới trát tường'], matchExact: true },
+  ke_v: { matchR3: ['Kệ V', 'Kệ V lỗ'], matchExact: true },
+  luoi_mat_cao: { matchR3: ['Lưới mắt cáo'], matchExact: true },
   // We identify columns by their header text patterns (Row 2 and Row 3)
   // The report has multi-level headers, so we check R2+R3 combinations
   'thep_xay_dung': {
@@ -751,7 +791,7 @@ function handleExcelUpload(input) {
           // Check R3 match first (more specific)
           if (patterns.matchR3) {
             for (const p of patterns.matchR3) {
-              if (h.r3 && h.r3.includes(p)) {
+              if (h.r3 && (patterns.matchExact ? StoreQuota.norm(h.r3) === StoreQuota.norm(p) : h.r3.includes(p))) {
                 columnToProduct[c] = productKey;
                 break;
               }
@@ -795,8 +835,8 @@ function handleExcelUpload(input) {
             const cell = ws[XLSX.utils.encode_cell({r, c: col})];
             if (cell && typeof cell.v === 'number' && Number.isFinite(cell.v)) {
               if (!(productKey in provInventory)) provInventory[productKey] = 0;
-              provInventory[productKey] += Math.round(cell.v);
-              totalKg += cell.v;
+              provInventory[productKey] += InventoryNewProducts.products[productKey] ? cell.v : Math.round(cell.v);
+              if (productUnit(productKey) === 'kg') totalKg += cell.v;
             }
           }
           
@@ -819,7 +859,19 @@ function handleExcelUpload(input) {
         }
       }
       
+      const newProducts = InventoryNewProducts.build(workbook, PROVINCES_DATA);
+      for (const [province, values] of Object.entries(newProducts.provinces)) {
+        extracted[province] ||= {};
+        Object.assign(extracted[province], values.actual);
+      }
+      for (const result of matchResults.filter(result => result.status === 'ok')) {
+        const values = extracted[result.matched];
+        result.total = Object.entries(values).filter(([key, value]) => productUnit(key) === 'kg' && value !== null).reduce((sum, [,value]) => sum + value, 0);
+        result.cartons = values.cuc_ke_be_tong ?? null;
+        result.products = Object.keys(values).length;
+      }
       // Step 5: Load extracted data
+      AppState.newProductData = { ...newProducts, fileName: file.name };
       AppState.actualInventory = extracted;
       saveToLocalStorage();
       ReportStore.save(e.target.result, file, workbook.SheetNames).catch(error => {
@@ -845,6 +897,7 @@ function showUploadResults(fileName, matchResults, mappedCols) {
   const matched = matchResults.filter(r => r.status === 'ok');
   const notFound = matchResults.filter(r => r.status === 'not_found');
   const totalKg = matched.reduce((sum, r) => sum + r.total, 0);
+  const totalCartons = matched.reduce((sum, r) => sum + (r.cartons || 0), 0);
   
   let html = `
     <div style="margin-bottom: 20px;">
@@ -860,7 +913,7 @@ function showUploadResults(fileName, matchResults, mappedCols) {
         </div>
         <div class="region-stat">
           <div class="region-stat-label">Tổng tồn kho</div>
-          <div class="region-stat-value" style="color: var(--accent-cyan);">${formatTons(totalKg)}</div>
+          <div class="region-stat-value" style="color: var(--accent-cyan);">${formatTons(totalKg)}${totalCartons ? ` · ${formatNumber(totalCartons)} thùng` : ''}</div>
         </div>
       </div>
     </div>
@@ -869,12 +922,12 @@ function showUploadResults(fileName, matchResults, mappedCols) {
   // Matched provinces table
   html += `<div style="margin-bottom: 20px;"><h3 style="font-size: 14px; margin-bottom: 10px;">✅ Tỉnh đã khớp thành công (${matched.length})</h3>`;
   html += '<div class="table-scroll" style="max-height: 300px; overflow-y: auto;">';
-  html += '<table><thead><tr><th>BC HĐKD</th><th>→ Định mức</th><th style="text-align:right">Tổng TK (kg)</th><th style="text-align:right">Số MH</th></tr></thead><tbody>';
+  html += '<table><thead><tr><th>BC HĐKD</th><th>→ Định mức</th><th style="text-align:right">Tổng TK (kg / thùng)</th><th style="text-align:right">Số MH</th></tr></thead><tbody>';
   matched.forEach(r => {
     html += `<tr>
       <td>${r.report}</td>
       <td><span class="status-badge status-ok">${r.matched}</span></td>
-      <td class="cell-number">${formatNumber(r.total)}</td>
+      <td class="cell-number">${formatNumber(r.total)} kg${r.cartons !== null && r.cartons !== undefined ? ` · ${formatNumber(r.cartons)} thùng` : ''}</td>
       <td class="cell-number">${r.products}</td>
     </tr>`;
   });
@@ -900,6 +953,7 @@ function closeUploadModal() {
 
 // ========== RENDER ALL ==========
 function renderAll() {
+  renderNewProductRules();
   renderDashboard();
   if (AppState.currentView === 'input') renderProvinceTable();
   if (AppState.currentView === 'detail') {

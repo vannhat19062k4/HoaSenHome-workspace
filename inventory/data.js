@@ -7,7 +7,8 @@ const PRODUCT_KEYS = [
   "thep_xay_dung", "thep_v_den", "thep_v_kem", "thep_hinh",
   "thep_la", "thep_tam", "luoi_b40", "kem_gai",
   "luoi_thep_han", "day_thep_den", "dinh_thep",
-  "inox_ong_hop", "inox_cuon", "day_3mm"
+  "inox_ong_hop", "inox_cuon", "day_3mm",
+  "cuc_ke_be_tong", "luoi_trat_tuong", "ke_v", "luoi_mat_cao"
 ];
 
 const PRODUCT_LABELS = {
@@ -24,7 +25,11 @@ const PRODUCT_LABELS = {
   dinh_thep: "Đinh thép",
   inox_ong_hop: "Inox ống, hộp",
   inox_cuon: "Inox cuộn",
-  day_3mm: "Dây 3mm (NL sản xuất)"
+  day_3mm: "Dây 3mm (NL sản xuất)",
+  cuc_ke_be_tong: "Cục kê bê tông",
+  luoi_trat_tuong: "Lưới trát tường",
+  ke_v: "Kệ V",
+  luoi_mat_cao: "Lưới mắt cáo"
 };
 
 const QUOTA_LEVELS = {

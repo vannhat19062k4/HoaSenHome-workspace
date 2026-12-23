@@ -106,7 +106,7 @@
       <div class="table-section">
         <div class="table-container">
           <div class="table-header">
-            <div class="table-title">📋 Bảng Nhập Liệu Tồn Kho Thực Tế (kg)</div>
+            <div class="table-title">📋 Bảng Nhập Liệu Tồn Kho Thực Tế (kg / thùng)</div>
             <div class="table-actions">
               <button class="btn btn-outline" onclick="loadSampleData()">📥 Tải mẫu</button>
               <button class="btn btn-success" onclick="exportCSV()">📤 Xuất CSV</button>
@@ -158,9 +158,17 @@
   <!-- Toast -->
   <div id="toast" class="toast"></div>
 
+  <section class="panel" style="margin:20px;padding:20px;overflow:auto;">
+    <h2>Định mức 4 sản phẩm mới</h2>
+    <p>Thấp = Trung bình = Cao, áp dụng cả ba miền. Định mức tỉnh bằng tổng định mức của từng cửa hàng trong sheet Chi tiết Cửa hàng; không tính hàng ký gửi tại NCC. Tổng kho chưa có định mức được duyệt cho 4 sản phẩm này.</p>
+    <p id="new-products-source">Nhập lại báo cáo có sheet Chi tiết Cửa hàng để tính đúng số cửa hàng theo mô hình. Chưa có dữ liệu sẽ hiển thị “Chưa đủ dữ liệu”.</p>
+    <table><thead><tr><th>Sản phẩm / đơn vị</th><th>1A</th><th>1B</th><th>2A</th><th>2B</th><th>3A</th><th>3B</th><th>CHTT</th></tr></thead><tbody id="new-products-rules"></tbody></table>
+  </section>
   <!-- Scripts -->
   <script src="/assets/shared-report.js"></script>
   <script src="data.js"></script>
+  <script src="/store-inventory/core.js"></script>
+  <script src="new-products.js"></script>
   <script src="app.js"></script>
 
 </body>
