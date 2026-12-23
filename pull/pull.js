@@ -139,22 +139,74 @@ function invalidateResult() {
   $('#results').innerHTML = '<div class="empty-result"><strong>Đã thay đổi đầu vào</strong><p>Bấm “Kiểm tra tiến độ” để cập nhật kết quả.</p></div>';
 }
 
-async function uploadPr(file) {
-  if (!file) return;
+function mergePrFiles(files) {
+  const documents = new Map();
+  let replacedDocuments = 0;
+  for (const file of files) {
+    const inFile = new Map();
+    for (const entry of file.entries) {
+      const store = prStore(entry.store);
+      const key = JSON.stringify([entry.documentId, storeKey(store.name), store.number]);
+      if (!inFile.has(key)) inFile.set(key, []);
+      inFile.get(key).push(entry);
+    }
+    for (const [key, entries] of inFile) {
+      if (documents.has(key)) replacedDocuments++;
+      documents.set(key, entries);
+    }
+  }
+  return { files, fileName: files.map(file => file.fileName).join(' · '), entries: [...documents.values()].flat(), replacedDocuments };
+}
+
+function renderPrSource() {
+  const files = state.pr?.files || (state.pr ? [state.pr] : []);
+  $('#pr-status').textContent = state.pr
+    ? `${files.length} file · ${fmt(state.pr.entries.length, 0)} dòng PR${state.pr.replacedDocuments ? ` · ${fmt(state.pr.replacedDocuments, 0)} lượt PR trùng đã dùng file thêm sau` : ''}`
+    : 'Chưa chọn file PR. Bạn vẫn có thể kiểm tra tồn kho như bình thường.';
+  $('#clear-pr').hidden = !state.pr;
+  $('#pr-files').innerHTML = files.map((file, index) => `<li><span>${esc(file.fileName)}<small>${fmt(file.entries.length, 0)} dòng trong file</small></span><button type="button" class="btn ghost" data-remove-pr="${index}" aria-label="${esc(`Gỡ file ${file.fileName}`)}">Gỡ</button></li>`).join('');
+}
+
+function removePrFile(index) {
+  if (!state.pr?.files || !Number.isInteger(index) || index < 0 || index >= state.pr.files.length) return;
+  ++prLoadId;
+  const files = state.pr.files.filter((_, fileIndex) => fileIndex !== index);
+  state.pr = files.length ? mergePrFiles(files) : null;
+  renderPrSource();
+  notice('#pr-warning', '');
+  invalidateResult();
+}
+
+function clearPrFiles() {
+  ++prLoadId;
+  state.pr = null;
+  renderPrSource();
+  notice('#pr-warning', '');
+  invalidateResult();
+}
+
+async function uploadPr(selection) {
+  const files = Array.from(selection || []);
+  if (!files.length) return;
   const loadId = ++prLoadId;
-  $('#pr-status').textContent = `Đang đọc ${file.name}…`;
+  $('#pr-status').textContent = `Đang đọc ${files.length} file PR…`;
   try {
-    const parsed = parsePr(await file.arrayBuffer(), file.name);
+    const parsed = [];
+    for (const file of files) {
+      try { parsed.push(parsePr(await file.arrayBuffer(), file.name)); }
+      catch (error) { throw new Error(`${file.name}: ${error.message}`); }
+      if (loadId !== prLoadId) return;
+    }
     if (loadId !== prLoadId) return;
-    state.pr = parsed;
-    $('#pr-status').textContent = `${parsed.fileName} · ${fmt(parsed.entries.length, 0)} dòng PR`;
-    $('#clear-pr').hidden = false;
+    const previous = state.pr?.files || (state.pr ? [state.pr] : []);
+    state.pr = mergePrFiles([...previous, ...parsed]);
+    renderPrSource();
     notice('#pr-warning', '');
     invalidateResult();
   } catch (error) {
     if (loadId !== prLoadId) return;
-    $('#pr-status').textContent = state.pr ? `${state.pr.fileName} · ${fmt(state.pr.entries.length, 0)} dòng PR` : 'Chưa chọn file PR. Bạn vẫn có thể kiểm tra tồn kho như bình thường.';
-    notice('#pr-warning', `Không dùng được file vừa chọn: ${error.message}`);
+    renderPrSource();
+    notice('#pr-warning', `Chưa thêm các file vừa chọn; dữ liệu PR trước đó được giữ nguyên. ${error.message}`);
   }
 }
 
@@ -449,14 +501,11 @@ function exportExcel() {
 $('#rules-grid').innerHTML = models.map(model => `<div class="rule-card"><label for="rule-${model}">${model}</label><input id="rule-${model}" type="number" min="0" step="any" inputmode="decimal" placeholder="—" data-model="${model}"><small>— cửa hàng</small></div>`).join('');
 $('#reload-report').addEventListener('click', useSavedReport);
 $('#report-file').addEventListener('change', event => { uploadReport(event.target.files[0]); event.target.value = ''; });
-$('#pr-file').addEventListener('change', event => { uploadPr(event.target.files[0]); event.target.value = ''; });
-$('#clear-pr').addEventListener('click', () => {
-  ++prLoadId;
-  state.pr = null;
-  $('#pr-status').textContent = 'Chưa chọn file PR. Bạn vẫn có thể kiểm tra tồn kho như bình thường.';
-  $('#clear-pr').hidden = true;
-  notice('#pr-warning', '');
-  invalidateResult();
+$('#pr-file').addEventListener('change', event => { uploadPr(event.target.files); event.target.value = ''; });
+$('#clear-pr').addEventListener('click', clearPrFiles);
+$('#pr-files').addEventListener('click', event => {
+  const button = event.target.closest('[data-remove-pr]');
+  if (button) removePrFile(Number(button.dataset.removePr));
 });
 $('#product-name').addEventListener('focus', showProductOptions);
 $('#product-name').addEventListener('input', showProductOptions);

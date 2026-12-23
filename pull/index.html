@@ -27,7 +27,9 @@
     <div id="source-warning" aria-live="polite"></div>
     <section class="panel pr-panel" aria-labelledby="pr-heading">
       <div><h2 id="pr-heading">File đề nghị kéo hàng PR <small>Không bắt buộc</small></h2><p id="pr-status" class="hint" aria-live="polite">Chưa chọn file PR. Bạn vẫn có thể kiểm tra tồn kho như bình thường.</p></div>
-      <div class="source-actions"><label class="btn upload-button" for="pr-file">Chọn file PR Excel</label><input id="pr-file" type="file" accept=".xlsx,.xls" hidden><button id="clear-pr" class="btn ghost" type="button" hidden>Bỏ file PR</button></div>
+      <div class="source-actions"><label class="btn upload-button" for="pr-file">Thêm file PR Excel</label><input id="pr-file" type="file" accept=".xlsx,.xls" multiple hidden><button id="clear-pr" class="btn ghost" type="button" hidden>Bỏ tất cả file PR</button></div>
+      <p class="hint pr-file-help">Chọn nhiều file cùng lúc hoặc thêm file ở lần sau. PR trùng số và cửa hàng: dùng toàn bộ dòng hàng của PR trong file được thêm sau, không cộng trùng khối lượng.</p>
+      <ul id="pr-files" class="pr-file-list" aria-label="Các file PR đã nhập"></ul>
     </section>
     <div id="pr-warning" aria-live="polite"></div>
     <section class="panel setup-panel" aria-labelledby="setup-heading">

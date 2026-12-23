@@ -19,8 +19,8 @@ fields['[data-model="CHTT"]'].value = '50';
 context.window = { XLSX };
 context.document = { querySelector: selector => fields[selector] };
 const app = fs.readFileSync(path.join(root, 'pull/pull.js'), 'utf8').split("$('#rules-grid').innerHTML")[0];
-vm.runInContext(`${app}\nthis.testApi = { parseReport, parsePr, matchPr, calculate, exportExcel, renderRegion, filteredRows, state };`, context);
-const { parseReport, parsePr, matchPr, calculate, exportExcel, renderRegion, filteredRows, state } = context.testApi;
+vm.runInContext(`${app}\nthis.testApi = { parseReport, parsePr, matchPr, calculate, exportExcel, renderRegion, filteredRows, mergePrFiles, uploadPr, removePrFile, clearPrFiles, state };`, context);
+const { parseReport, parsePr, matchPr, calculate, exportExcel, renderRegion, filteredRows, mergePrFiles, uploadPr, removePrFile, clearPrFiles, state } = context.testApi;
 
 const grid = Array.from({ length: 8 }, () => Array(157));
 grid[0][93] = 'TỒN KHO 24/09/2026';
@@ -184,3 +184,73 @@ exportExcel();
 assert.equal(exported.Sheets['Miền Nam'].O2.v, '');
 assert.match(renderRegion({ label: 'Miền Nam' }, []), /colspan="10"/);
 console.log('Multiple PR visibility, product isolation and export checks passed');
+
+// Keep an entire PR snapshot from the last file, preserving repeated lines in that file.
+const firstFile = parsePr(XLSX.write(prBook, { type: 'buffer', bookType: 'xlsx' }), 'first.xlsx');
+const laterFile = { fileName: 'later.xlsx', entries: [
+  { ...firstFile.entries[0], quantity: 20 },
+  { ...firstFile.entries[0], quantity: 20 },
+  { ...firstFile.entries[0], documentId: 'PR-NEW', product: 'Cục kê bê tông PCA 70', quantity: 3 },
+] };
+const merged = mergePrFiles([firstFile, laterFile]);
+assert.equal(merged.files.length, 2);
+assert.equal(merged.replacedDocuments, 1);
+const mergedMatch = matchPr(state.report, merged, { name: 'Lưới trát tường' });
+assert.equal(mergedMatch.byStore.get('NAM.01').kg, 41);
+assert.deepEqual(Array.from(mergedMatch.byStore.get('NAM.01').documents), ['PR-1', 'PR-5']);
+assert.equal(matchPr(state.report, mergePrFiles([firstFile, firstFile]), { name: 'Lưới trát tường' }).byStore.get('NAM.01').kg, 16.75);
+const differentStore = { fileName: 'other-store.xlsx', entries: [{ ...firstFile.entries[0], store: 'HS018.01_CuaHangTrung,' }] };
+assert.equal(matchPr(state.report, mergePrFiles([firstFile, differentStore]), { name: 'Lưới trát tường' }).byStore.get('NAM.01').kg, 16.75);
+
+for (const id of ['#pr-status', '#pr-files', '#clear-pr', '#pr-warning', '#export-pull', '#results']) fields[id] = { textContent: '', innerHTML: '', hidden: false };
+globalThis.pullUploadTestDone = false;
+globalThis.pullUploadTestError = null;
+(async () => {
+  const fakeFile = (name, entries) => {
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
+      ['Số chứng từ', 'Trạng thái', 'Ngày tạo', 'Người tạo chứng từ', 'Tên hàng', 'Số lượng', 'ĐVT'],
+      ...entries.map(e => [e.documentId, e.status, e.created.iso, e.store, e.product, e.quantity, e.unit]),
+    ]), 'PR');
+    const bytes = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+    return { name, arrayBuffer: async () => bytes };
+  };
+  state.pr = null;
+  state.result = null;
+  await uploadPr([fakeFile('first.xlsx', firstFile.entries), fakeFile('later.xlsx', laterFile.entries)]);
+  assert.equal(state.pr.files.length, 2);
+  assert.match(fields['#pr-status'].textContent, /2 file/);
+  assert.match(fields['#pr-files'].innerHTML, /first.xlsx[\s\S]*later.xlsx/);
+  fields['#product-name'].value = 'Lưới trát tường';
+  state.result = calculate();
+  assert.equal(state.result.rows[0].prKg, 41);
+  exportExcel();
+  assert.equal(exported.Sheets['Miền Nam'].L2.v, 41);
+  assert.equal(exported.Sheets['Tổng hợp'].B5.v, 'first.xlsx · later.xlsx');
+  removePrFile(1);
+  assert.equal(state.pr.files.length, 1);
+  assert.equal(state.result, null);
+  assert.equal(matchPr(state.report, state.pr, { name: 'Lưới trát tường' }).byStore.get('NAM.01').kg, 16.75);
+  await uploadPr([fakeFile('third.xlsx', laterFile.entries)]);
+  assert.equal(state.pr.files.length, 2);
+  const beforeFailure = state.pr;
+  await uploadPr([fakeFile('valid.xlsx', laterFile.entries), { name: 'broken.xlsx', arrayBuffer: async () => { throw Error('Unreadable'); } }]);
+  assert.equal(state.pr, beforeFailure);
+  assert.match(fields['#pr-warning'].innerHTML, /broken.xlsx/);
+  await uploadPr([]);
+  assert.equal(state.pr, beforeFailure);
+  let finishRead;
+  const pending = uploadPr([{ name: 'slow.xlsx', arrayBuffer: () => new Promise(resolve => { finishRead = resolve; }) }]);
+  clearPrFiles();
+  finishRead(await fakeFile('slow.xlsx', firstFile.entries).arrayBuffer());
+  await pending;
+  assert.equal(state.pr, null);
+  assert.equal(fields['#pr-files'].innerHTML, '');
+  assert.equal(fields['#clear-pr'].hidden, true);
+  await uploadPr([fakeFile('<first>.xlsx', firstFile.entries)]);
+  assert.match(fields['#pr-files'].innerHTML, /&lt;first&gt;.xlsx/);
+  removePrFile(0);
+  assert.equal(state.pr, null);
+  globalThis.pullUploadTestDone = true;
+  console.log('Multiple PR uploads, append/remove, overlap, export, failure and cancellation checks passed');
+})().catch(error => { globalThis.pullUploadTestError = String(error); throw error; });
